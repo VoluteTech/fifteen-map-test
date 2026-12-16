@@ -1,5 +1,11 @@
 import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
-import mapboxgl, { type GeoJSONSource, type Map as MapboxMap, type Popup } from 'mapbox-gl'
+import mapboxgl, {
+  type CircleLayerSpecification,
+  type GeoJSONSource,
+  type Map as MapboxMap,
+  type Popup,
+  type SymbolLayerSpecification,
+} from 'mapbox-gl'
 import type { Bike, Coordinates, PopupEntity, Station } from '@/types'
 
 interface PointFeatureCollection {
@@ -61,6 +67,7 @@ function bikesToGeoJson(bikes: Bike[]): PointFeatureCollection {
         service_status: bike.service_status,
         battery_level: bike.battery_level,
         station_id: bike.station_id ?? null,
+        docked: Boolean(bike.station_id),
         badge: bike.in_order ? '' : '!',
       },
     })),
@@ -140,13 +147,55 @@ export function useMap(
       data: bikesToGeoJson(bikes.value),
     })
 
+    const bikeCirclePaint: CircleLayerSpecification['paint'] = {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 14, 8],
+      'circle-color': [
+        'match',
+        ['get', 'service_status'],
+        1,
+        '#2E7D32', // Free
+        2,
+        '#EF6C00', // Booked
+        3,
+        '#6A1B9A', // In use
+        '#757575',
+      ],
+      'circle-stroke-width': ['case', ['get', 'in_order'], 1.5, 2.5],
+      'circle-stroke-color': ['case', ['get', 'in_order'], '#FFFFFF', '#D32F2F'],
+    }
+
+    const bikeAlertLayout: SymbolLayerSpecification['layout'] = {
+      'text-field': ['get', 'badge'],
+      'text-size': 10,
+      'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+      'text-allow-overlap': true,
+    }
+
+    // Free-floating bikes: always visible, rendered below stations so station counts stay readable
+    instance.addLayer({
+      id: 'bikes-free-circle',
+      type: 'circle',
+      source: BIKES_SOURCE_ID,
+      filter: ['!', ['get', 'docked']],
+      paint: bikeCirclePaint,
+    })
+
+    instance.addLayer({
+      id: 'bikes-free-alert',
+      type: 'symbol',
+      source: BIKES_SOURCE_ID,
+      filter: ['!', ['get', 'docked']],
+      layout: bikeAlertLayout,
+      paint: { 'text-color': '#FFFFFF' },
+    })
+
     // Stations: larger markers with fill/capacity or X (closed) badge
     instance.addLayer({
       id: 'stations-circle',
       type: 'circle',
       source: STATIONS_SOURCE_ID,
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 10, 14, 15],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 12, 14, 16],
         'circle-color': ['case', ['get', 'closed'], '#616161', '#1565C0'],
         'circle-stroke-width': 2.5,
         'circle-stroke-color': ['case', ['get', 'closed'], '#FF5252', '#FFFFFF'],
@@ -159,7 +208,7 @@ export function useMap(
       source: STATIONS_SOURCE_ID,
       layout: {
         'text-field': ['get', 'badge'],
-        'text-size': 10,
+        'text-size': 11,
         'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
         'text-allow-overlap': true,
       },
@@ -168,42 +217,24 @@ export function useMap(
       },
     })
 
-    // Bikes: smaller circles with status color + warning ring & "!" when out of order
+    // Docked bikes: only shown when zoomed in (>= 14) so they don't cover station counts
     instance.addLayer({
-      id: 'bikes-circle',
+      id: 'bikes-docked-circle',
       type: 'circle',
       source: BIKES_SOURCE_ID,
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 14, 8],
-        'circle-color': [
-          'match',
-          ['get', 'service_status'],
-          1,
-          '#2E7D32', // Free
-          2,
-          '#EF6C00', // Booked
-          3,
-          '#6A1B9A', // In use
-          '#757575',
-        ],
-        'circle-stroke-width': ['case', ['get', 'in_order'], 1.5, 2.5],
-        'circle-stroke-color': ['case', ['get', 'in_order'], '#FFFFFF', '#D32F2F'],
-      },
+      minzoom: 14,
+      filter: ['get', 'docked'],
+      paint: bikeCirclePaint,
     })
 
     instance.addLayer({
-      id: 'bikes-alert',
+      id: 'bikes-docked-alert',
       type: 'symbol',
       source: BIKES_SOURCE_ID,
-      layout: {
-        'text-field': ['get', 'badge'],
-        'text-size': 10,
-        'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
-        'text-allow-overlap': true,
-      },
-      paint: {
-        'text-color': '#FFFFFF',
-      },
+      minzoom: 14,
+      filter: ['get', 'docked'],
+      layout: bikeAlertLayout,
+      paint: { 'text-color': '#FFFFFF' },
     })
   }
 
@@ -250,7 +281,8 @@ export function useMap(
   })
 
   function bindEntityInteractions(instance: MapboxMap): void {
-    const interactiveLayers = ['bikes-circle', 'stations-circle']
+    const bikeLayers = new Set(['bikes-docked-circle', 'bikes-free-circle'])
+    const interactiveLayers = ['bikes-docked-circle', 'stations-circle', 'bikes-free-circle']
 
     for (const layerId of interactiveLayers) {
       instance.on('mouseenter', layerId, () => {
@@ -273,7 +305,7 @@ export function useMap(
       const entityId = String(props.id)
       const layerId = topFeature?.layer?.id
 
-      if (layerId === 'bikes-circle') {
+      if (layerId && bikeLayers.has(layerId)) {
         const bike = bikes.value.find((b) => b.id === entityId)
         if (!bike) return
         const stationLabel = bike.station_id
