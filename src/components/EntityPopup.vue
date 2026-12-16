@@ -18,6 +18,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: [bike: Bike]
   toggleStationClosed: [station: Station]
+  repositionStation: [station: Station]
 }>()
 
 const interventionReasons = computed(() =>
@@ -180,8 +181,20 @@ const formattedCoordinates = computed(() => {
         color="error"
         density="compact"
         hide-details
+        class="mb-2"
         @update:model-value="emit('toggleStationClosed', entity.station)"
       />
+
+      <v-btn
+        color="primary"
+        variant="tonal"
+        size="small"
+        block
+        prepend-icon="mdi-map-marker-outline"
+        @click="emit('repositionStation', entity.station)"
+      >
+        Change position
+      </v-btn>
     </template>
   </div>
 </template>

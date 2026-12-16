@@ -173,10 +173,16 @@ export const useFleetStore = defineStore('fleet', () => {
     try {
       const updated = await updateStation(id, payload)
       stations.value = stations.value.map((s) => (s.id === id ? updated : s))
-      showSnackbar(
-        updated.closed ? `Station "${updated.label}" closed` : `Station "${updated.label}" reopened`,
-        'success',
-      )
+      if ('coordinates' in payload) {
+        showSnackbar(`Station "${updated.label}" position updated`, 'success')
+      } else {
+        showSnackbar(
+          updated.closed
+            ? `Station "${updated.label}" closed`
+            : `Station "${updated.label}" reopened`,
+          'success',
+        )
+      }
       return updated
     } catch (err) {
       stations.value = stations.value.map((s) => (s.id === id ? snapshot : s))

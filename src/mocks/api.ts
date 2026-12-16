@@ -156,21 +156,45 @@ export async function mockUpdateStation(
     throw new ApiError(400, 'Update payload must contain at least one field')
   }
 
+  const allowedFields = new Set(['closed', 'coordinates'])
   for (const key of keys) {
-    if (key !== 'closed') {
+    if (!allowedFields.has(key)) {
       throw new ApiError(400, `Field "${key}" is not updatable`)
     }
-  }
-
-  if (typeof payload.closed !== 'boolean') {
-    throw new ApiError(400, 'Field "closed" must be a boolean')
   }
 
   const existing = state.stations[index]!
   const updated: Station = {
     ...existing,
-    closed: payload.closed,
+    coordinates: [existing.coordinates[0], existing.coordinates[1]],
   }
+
+  if ('closed' in payload) {
+    if (typeof payload.closed !== 'boolean') {
+      throw new ApiError(400, 'Field "closed" must be a boolean')
+    }
+    updated.closed = payload.closed
+  }
+
+  if ('coordinates' in payload) {
+    const coords = payload.coordinates
+    if (
+      !Array.isArray(coords) ||
+      coords.length !== 2 ||
+      typeof coords[0] !== 'number' ||
+      typeof coords[1] !== 'number' ||
+      !Number.isFinite(coords[0]) ||
+      !Number.isFinite(coords[1]) ||
+      coords[0] < -180 ||
+      coords[0] > 180 ||
+      coords[1] < -90 ||
+      coords[1] > 90
+    ) {
+      throw new ApiError(400, 'Field "coordinates" must be a valid [lng, lat] pair')
+    }
+    updated.coordinates = [Number(coords[0].toFixed(6)), Number(coords[1].toFixed(6))]
+  }
+
   state.stations[index] = updated
   return cloneStation(updated)
 }

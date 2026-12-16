@@ -52,6 +52,7 @@ const listDrawerOpen = ref(false)
 const editSheetOpen = ref(false)
 const editingBikeId = ref<string | null>(null)
 const stationToToggle = ref<Station | null>(null)
+const repositioningStation = ref<Station | null>(null)
 
 const editingBike = computed<Bike | null>(() =>
   editingBikeId.value ? (bikes.value.find((b) => b.id === editingBikeId.value) ?? null) : null,
@@ -72,16 +73,38 @@ async function handleBikeUpdate(payload: BikeUpdatePayload): Promise<void> {
 
 function toggleStationPlacement(): void {
   if (placementMode.value) {
-    cancelStationPlacement()
+    handleCancelPlacement()
   } else {
+    repositioningStation.value = null
     startStationPlacement()
   }
+}
+
+function handleCancelPlacement(): void {
+  repositioningStation.value = null
+  cancelStationPlacement()
 }
 
 async function handleStationCreate(payload: StationCreatePayload): Promise<void> {
   const created = await fleetStore.createStationOptimistic(payload)
   if (created) {
-    cancelStationPlacement()
+    handleCancelPlacement()
+  }
+}
+
+function startRepositionStation(station: Station): void {
+  repositioningStation.value = station
+  startStationPlacement(station.coordinates)
+}
+
+async function saveStationPosition(): Promise<void> {
+  if (!repositioningStation.value || !draftStationCoords.value) return
+  const targetId = repositioningStation.value.id
+  const updated = await fleetStore.updateStationOptimistic(targetId, {
+    coordinates: [draftStationCoords.value[0], draftStationCoords.value[1]],
+  })
+  if (updated) {
+    handleCancelPlacement()
   }
 }
 
@@ -160,9 +183,13 @@ onMounted(() => {
         size="large"
         prepend-icon="mdi-map-marker-plus"
         closable
-        @click:close="cancelStationPlacement"
+        @click:close="handleCancelPlacement"
       >
-        Tap the map to place the station
+        {{
+          repositioningStation
+            ? `Drag pin or tap map to move "${repositioningStation.label}"`
+            : 'Tap the map to place the station'
+        }}
       </v-chip>
     </div>
 
@@ -174,6 +201,7 @@ onMounted(() => {
         :service-area="serviceArea"
         @edit="openEditSheet"
         @toggle-station-closed="requestToggleStationClosed"
+        @reposition-station="startRepositionStation"
       />
     </Teleport>
 
@@ -224,12 +252,58 @@ onMounted(() => {
     />
 
     <StationCreateSheet
+      v-if="!repositioningStation"
       :coordinates="draftStationCoords"
       :saving="creatingStation"
       :service-area="serviceArea"
       @create="handleStationCreate"
-      @cancel="cancelStationPlacement"
+      @cancel="handleCancelPlacement"
     />
+
+    <v-card
+      v-else-if="draftStationCoords"
+      class="station-reposition-card pa-4"
+      elevation="8"
+      rounded="lg"
+    >
+      <div class="d-flex align-center justify-space-between mb-3">
+        <div>
+          <div class="text-subtitle-1 font-weight-bold">Move {{ repositioningStation.label }}</div>
+          <div class="text-caption text-medium-emphasis">
+            {{ draftStationCoords[1].toFixed(5) }}, {{ draftStationCoords[0].toFixed(5) }} — drag pin or tap map
+          </div>
+        </div>
+        <v-btn
+          icon="mdi-close"
+          variant="text"
+          size="small"
+          aria-label="Cancel"
+          @click="handleCancelPlacement"
+        />
+      </div>
+
+      <div class="d-flex ga-2">
+        <v-btn
+          variant="outlined"
+          size="large"
+          class="flex-grow-1"
+          :disabled="updatingStationId === repositioningStation.id"
+          @click="handleCancelPlacement"
+        >
+          Cancel
+        </v-btn>
+        <v-btn
+          color="primary"
+          size="large"
+          class="flex-grow-1"
+          prepend-icon="mdi-check"
+          :loading="updatingStationId === repositioningStation.id"
+          @click="saveStationPosition"
+        >
+          Save position
+        </v-btn>
+      </div>
+    </v-card>
 
     <v-btn
       v-if="!draftStationCoords"
@@ -324,5 +398,15 @@ onMounted(() => {
   bottom: 24px;
   right: 16px;
   z-index: 8;
+}
+
+.station-reposition-card {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 24px);
+  max-width: 460px;
+  z-index: 12;
 }
 </style>

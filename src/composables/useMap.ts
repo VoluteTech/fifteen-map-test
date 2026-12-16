@@ -134,11 +134,14 @@ export function useMap(
     draftMarker = marker
   }
 
-  function startStationPlacement(): void {
+  function startStationPlacement(initialCoords?: Coordinates): void {
     closePopup()
     placementMode.value = true
     if (map.value) {
       map.value.getCanvas().style.cursor = 'crosshair'
+      if (initialCoords) {
+        setDraftMarker(map.value, [initialCoords[0], initialCoords[1]])
+      }
     }
   }
 
