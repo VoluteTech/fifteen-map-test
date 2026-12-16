@@ -6,7 +6,8 @@ import mapboxgl, {
   type Popup,
   type SymbolLayerSpecification,
 } from 'mapbox-gl'
-import type { Bike, Coordinates, PopupEntity, Station } from '@/types'
+import type { Bike, Coordinates, PopupEntity, ServiceAreaGeoJson, Station } from '@/types'
+import { isPointInServiceArea } from '@/utils/geometry'
 
 interface PointFeatureCollection {
   type: 'FeatureCollection'
@@ -25,8 +26,14 @@ const PARIS_CENTER: Coordinates = [2.3522, 48.8566]
 const INITIAL_ZOOM = 11.5
 const MAP_STYLE = 'mapbox://styles/mapbox/streets-v12'
 
+const SERVICE_AREA_SOURCE_ID = 'service-area-source'
 const STATIONS_SOURCE_ID = 'stations-source'
 const BIKES_SOURCE_ID = 'bikes-source'
+
+const EMPTY_SERVICE_AREA: ServiceAreaGeoJson = {
+  type: 'FeatureCollection',
+  features: [],
+}
 
 function stationsToGeoJson(stations: Station[]): PointFeatureCollection {
   return {
@@ -50,27 +57,36 @@ function stationsToGeoJson(stations: Station[]): PointFeatureCollection {
   }
 }
 
-function bikesToGeoJson(bikes: Bike[]): PointFeatureCollection {
+function bikesToGeoJson(
+  bikes: Bike[],
+  serviceArea: ServiceAreaGeoJson | null,
+): PointFeatureCollection {
   return {
     type: 'FeatureCollection',
-    features: bikes.map((bike) => ({
-      type: 'Feature',
-      id: bike.id,
-      geometry: {
-        type: 'Point',
-        coordinates: bike.coordinates,
-      },
-      properties: {
+    features: bikes.map((bike) => {
+      const outsideArea = serviceArea !== null && !isPointInServiceArea(bike.coordinates, serviceArea)
+      const hasAlert = !bike.in_order || outsideArea
+      return {
+        type: 'Feature',
         id: bike.id,
-        serial_number: bike.serial_number,
-        in_order: bike.in_order,
-        service_status: bike.service_status,
-        battery_level: bike.battery_level,
-        station_id: bike.station_id ?? null,
-        docked: Boolean(bike.station_id),
-        badge: bike.in_order ? '' : '!',
-      },
-    })),
+        geometry: {
+          type: 'Point',
+          coordinates: bike.coordinates,
+        },
+        properties: {
+          id: bike.id,
+          serial_number: bike.serial_number,
+          in_order: bike.in_order,
+          outside_area: outsideArea,
+          has_alert: hasAlert,
+          service_status: bike.service_status,
+          battery_level: bike.battery_level,
+          station_id: bike.station_id ?? null,
+          docked: Boolean(bike.station_id),
+          badge: hasAlert ? '!' : '',
+        },
+      }
+    }),
   }
 }
 
@@ -79,6 +95,7 @@ export function useMap(
   stations: Ref<Station[]>,
   bikes: Ref<Bike[]>,
   filterActive?: Ref<boolean>,
+  serviceArea?: Ref<ServiceAreaGeoJson | null>,
 ) {
   const map = shallowRef<MapboxMap | null>(null)
   const mapReady = ref(false)
@@ -130,14 +147,43 @@ export function useMap(
     const instance = map.value
     if (!instance || !mapReady.value) return
 
+    const areaSource = instance.getSource(SERVICE_AREA_SOURCE_ID) as GeoJSONSource | undefined
+    areaSource?.setData(serviceArea?.value ?? EMPTY_SERVICE_AREA)
+
     const stationsSource = instance.getSource(STATIONS_SOURCE_ID) as GeoJSONSource | undefined
     stationsSource?.setData(stationsToGeoJson(stations.value))
 
     const bikesSource = instance.getSource(BIKES_SOURCE_ID) as GeoJSONSource | undefined
-    bikesSource?.setData(bikesToGeoJson(bikes.value))
+    bikesSource?.setData(bikesToGeoJson(bikes.value, serviceArea?.value ?? null))
   }
 
   function addFleetLayers(instance: MapboxMap): void {
+    instance.addSource(SERVICE_AREA_SOURCE_ID, {
+      type: 'geojson',
+      data: serviceArea?.value ?? EMPTY_SERVICE_AREA,
+    })
+
+    instance.addLayer({
+      id: 'service-area-fill',
+      type: 'fill',
+      source: SERVICE_AREA_SOURCE_ID,
+      paint: {
+        'fill-color': '#1565C0',
+        'fill-opacity': 0.08,
+      },
+    })
+
+    instance.addLayer({
+      id: 'service-area-outline',
+      type: 'line',
+      source: SERVICE_AREA_SOURCE_ID,
+      paint: {
+        'line-color': '#1565C0',
+        'line-width': 2,
+        'line-dasharray': [4, 2],
+      },
+    })
+
     instance.addSource(STATIONS_SOURCE_ID, {
       type: 'geojson',
       data: stationsToGeoJson(stations.value),
@@ -145,7 +191,7 @@ export function useMap(
 
     instance.addSource(BIKES_SOURCE_ID, {
       type: 'geojson',
-      data: bikesToGeoJson(bikes.value),
+      data: bikesToGeoJson(bikes.value, serviceArea?.value ?? null),
     })
 
     const bikeCirclePaint: CircleLayerSpecification['paint'] = {
@@ -161,8 +207,8 @@ export function useMap(
         '#6A1B9A', // In use
         '#757575',
       ],
-      'circle-stroke-width': ['case', ['get', 'in_order'], 1.5, 2.5],
-      'circle-stroke-color': ['case', ['get', 'in_order'], '#FFFFFF', '#D32F2F'],
+      'circle-stroke-width': ['case', ['get', 'has_alert'], 2.5, 1.5],
+      'circle-stroke-color': ['case', ['get', 'has_alert'], '#D32F2F', '#FFFFFF'],
     }
 
     const bikeAlertLayout: SymbolLayerSpecification['layout'] = {
@@ -325,6 +371,12 @@ export function useMap(
   if (filterActive) {
     watch(filterActive, () => {
       syncDockedLayerZoom()
+    })
+  }
+
+  if (serviceArea) {
+    watch(serviceArea, () => {
+      syncSources()
     })
   }
 

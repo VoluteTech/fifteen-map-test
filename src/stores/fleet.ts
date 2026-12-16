@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { fetchBikes, fetchStations, updateBike } from '@/api/fleet'
-import type { Bike, BikeUpdatePayload, Station } from '@/types'
+import type { Bike, BikeUpdatePayload, ServiceAreaGeoJson, Station } from '@/types'
 import { needsIntervention } from '@/utils/maintenance'
 
 export interface SnackbarState {
@@ -13,6 +13,7 @@ export interface SnackbarState {
 export const useFleetStore = defineStore('fleet', () => {
   const stations = ref<Station[]>([])
   const bikes = ref<Bike[]>([])
+  const serviceArea = ref<ServiceAreaGeoJson | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   const filterNeedsIntervention = ref(false)
@@ -23,11 +24,17 @@ export const useFleetStore = defineStore('fleet', () => {
     color: 'info',
   })
 
-  const interventionBikes = computed(() => bikes.value.filter(needsIntervention))
+  const interventionBikes = computed(() =>
+    bikes.value.filter((bike) => needsIntervention(bike, serviceArea.value)),
+  )
 
   const visibleBikes = computed(() =>
     filterNeedsIntervention.value ? interventionBikes.value : bikes.value,
   )
+
+  function setServiceArea(area: ServiceAreaGeoJson | null): void {
+    serviceArea.value = area
+  }
 
   function showSnackbar(text: string, color: SnackbarState['color'] = 'info'): void {
     snackbar.value = { show: true, text, color }
@@ -65,7 +72,7 @@ export const useFleetStore = defineStore('fleet', () => {
       ...previous,
       coordinates: [previous.coordinates[0], previous.coordinates[1]],
     }
-    const wasNeedingIntervention = needsIntervention(snapshot)
+    const wasNeedingIntervention = needsIntervention(snapshot, serviceArea.value)
 
     // Optimistic update
     const optimistic: Bike = {
@@ -79,7 +86,7 @@ export const useFleetStore = defineStore('fleet', () => {
       const updated = await updateBike(id, payload)
       bikes.value = bikes.value.map((b) => (b.id === id ? updated : b))
 
-      const stillNeedsIntervention = needsIntervention(updated)
+      const stillNeedsIntervention = needsIntervention(updated, serviceArea.value)
       if (filterNeedsIntervention.value && wasNeedingIntervention && !stillNeedsIntervention) {
         showSnackbar('Bike resolved — removed from filter', 'success')
       } else if (wasNeedingIntervention && !stillNeedsIntervention) {
@@ -105,6 +112,7 @@ export const useFleetStore = defineStore('fleet', () => {
   return {
     stations,
     bikes,
+    serviceArea,
     loading,
     error,
     filterNeedsIntervention,
@@ -112,6 +120,7 @@ export const useFleetStore = defineStore('fleet', () => {
     snackbar,
     interventionBikes,
     visibleBikes,
+    setServiceArea,
     showSnackbar,
     loadFleet,
     updateBikeOptimistic,

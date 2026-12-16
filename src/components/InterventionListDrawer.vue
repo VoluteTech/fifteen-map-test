@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { Bike, Coordinates } from '@/types'
+import type { Bike, Coordinates, ServiceAreaGeoJson } from '@/types'
 import {
   getInterventionReasons,
   getInterventionSeverity,
@@ -12,6 +12,7 @@ type SortMode = 'severity' | 'distance'
 const props = defineProps<{
   modelValue: boolean
   bikes: Bike[]
+  serviceArea?: ServiceAreaGeoJson | null
 }>()
 
 const emit = defineEmits<{
@@ -63,7 +64,11 @@ const sortedBikes = computed(() => {
         haversineDistanceKm(origin, a.coordinates) - haversineDistanceKm(origin, b.coordinates),
     )
   }
-  return list.sort((a, b) => getInterventionSeverity(b) - getInterventionSeverity(a))
+  return list.sort(
+    (a, b) =>
+      getInterventionSeverity(b, props.serviceArea ?? null) -
+      getInterventionSeverity(a, props.serviceArea ?? null),
+  )
 })
 
 function formatDistance(bike: Bike): string | null {
@@ -154,7 +159,7 @@ function handleSelect(bike: Bike): void {
         <template #subtitle>
           <div class="d-flex flex-wrap ga-1 mt-1">
             <v-chip
-              v-for="reason in getInterventionReasons(bike)"
+              v-for="reason in getInterventionReasons(bike, serviceArea ?? null)"
               :key="reason.code"
               :color="reason.color"
               size="x-small"

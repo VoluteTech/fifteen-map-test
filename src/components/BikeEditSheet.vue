@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { Bike, BikeUpdatePayload } from '@/types'
+import type { Bike, BikeUpdatePayload, ServiceAreaGeoJson } from '@/types'
 import { getInterventionReasons } from '@/utils/maintenance'
 
 const props = defineProps<{
   modelValue: boolean
   bike: Bike | null
   saving: boolean
+  serviceArea?: ServiceAreaGeoJson | null
 }>()
 
 const emit = defineEmits<{
@@ -26,7 +27,9 @@ watch(
   { immediate: true },
 )
 
-const reasons = computed(() => (props.bike ? getInterventionReasons(props.bike) : []))
+const reasons = computed(() =>
+  props.bike ? getInterventionReasons(props.bike, props.serviceArea ?? null) : [],
+)
 
 const batteryChanged = computed(
   () => props.bike !== null && batteryDraft.value !== Math.round(props.bike.battery_level),

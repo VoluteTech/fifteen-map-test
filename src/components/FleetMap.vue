@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useFleetStore } from '@/stores/fleet'
 import { useMap } from '@/composables/useMap'
+import { useServiceArea } from '@/composables/useServiceArea'
 import type { Bike, BikeUpdatePayload } from '@/types'
 import EntityPopup from '@/components/EntityPopup.vue'
 import BikeEditSheet from '@/components/BikeEditSheet.vue'
@@ -21,12 +22,24 @@ const {
   error,
 } = storeToRefs(fleetStore)
 
+const {
+  serviceArea,
+  loading: serviceAreaLoading,
+  error: serviceAreaError,
+  loadServiceArea,
+} = useServiceArea()
+
+watch(serviceArea, (nextArea) => {
+  fleetStore.setServiceArea(nextArea)
+})
+
 const mapContainer = ref<HTMLElement | null>(null)
 const { mapError, selectedEntity, popupContainer, flyToBike } = useMap(
   mapContainer,
   stations,
   visibleBikes,
   filterNeedsIntervention,
+  serviceArea,
 )
 
 const listDrawerOpen = ref(false)
@@ -52,13 +65,14 @@ async function handleBikeUpdate(payload: BikeUpdatePayload): Promise<void> {
 
 onMounted(() => {
   void fleetStore.loadFleet()
+  void loadServiceArea()
 })
 </script>
 
 <template>
   <div class="fleet-map-wrapper">
     <v-progress-linear
-      v-if="loading"
+      v-if="loading || serviceAreaLoading"
       indeterminate
       color="primary"
       class="fleet-map-progress"
@@ -72,6 +86,17 @@ onMounted(() => {
       density="comfortable"
     >
       {{ error ?? mapError }}
+    </v-alert>
+
+    <v-alert
+      v-else-if="serviceAreaError"
+      type="warning"
+      variant="elevated"
+      class="fleet-map-alert"
+      density="compact"
+      closable
+    >
+      Service area unavailable: {{ serviceAreaError }}
     </v-alert>
 
     <div class="fleet-map-controls d-flex align-center ga-2">
@@ -99,18 +124,24 @@ onMounted(() => {
     <div ref="mapContainer" class="fleet-map-canvas" />
 
     <Teleport v-if="popupContainer && selectedEntity" :to="popupContainer">
-      <EntityPopup :entity="selectedEntity" @edit="openEditSheet" />
+      <EntityPopup
+        :entity="selectedEntity"
+        :service-area="serviceArea"
+        @edit="openEditSheet"
+      />
     </Teleport>
 
     <InterventionListDrawer
       v-model="listDrawerOpen"
       :bikes="interventionBikes"
+      :service-area="serviceArea"
       @select="flyToBike"
     />
 
     <BikeEditSheet
       v-model="editSheetOpen"
       :bike="editingBike"
+      :service-area="serviceArea"
       :saving="updatingBikeId !== null && updatingBikeId === editingBikeId"
       @update="handleBikeUpdate"
     />
@@ -134,9 +165,13 @@ onMounted(() => {
           <v-icon icon="mdi-bicycle" color="green-darken-3" size="small" />
           <span>Bike — Free / Booked / In use ({{ visibleBikes.length }})</span>
         </div>
-        <div class="d-flex align-center ga-2">
+        <div class="d-flex align-center ga-2 mb-1">
           <v-icon icon="mdi-alert-circle" color="red-darken-2" size="small" />
-          <span>Out of order (!) or closed (X)</span>
+          <span>Out of order / outside zone (!) or closed (X)</span>
+        </div>
+        <div class="d-flex align-center ga-2">
+          <v-icon icon="mdi-vector-polygon" color="blue-darken-3" size="small" />
+          <span>Service area</span>
         </div>
       </v-card-text>
     </v-card>

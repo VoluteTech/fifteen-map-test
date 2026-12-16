@@ -1,15 +1,19 @@
-import type { Bike, Coordinates } from '@/types'
+import type { Bike, Coordinates, ServiceAreaGeoJson } from '@/types'
+import { isPointInServiceArea } from './geometry'
 
 export const LOW_BATTERY_THRESHOLD = 20
 
 export interface InterventionReason {
-  code: 'out_of_order' | 'low_battery'
+  code: 'out_of_order' | 'low_battery' | 'outside_service_area'
   label: string
   icon: string
   color: 'error' | 'warning'
 }
 
-export function getInterventionReasons(bike: Bike): InterventionReason[] {
+export function getInterventionReasons(
+  bike: Bike,
+  serviceArea: ServiceAreaGeoJson | null = null,
+): InterventionReason[] {
   const reasons: InterventionReason[] = []
 
   if (!bike.in_order) {
@@ -30,23 +34,46 @@ export function getInterventionReasons(bike: Bike): InterventionReason[] {
     })
   }
 
+  if (serviceArea && !isPointInServiceArea(bike.coordinates, serviceArea)) {
+    reasons.push({
+      code: 'outside_service_area',
+      label: 'Outside service area',
+      icon: 'mdi-map-marker-off',
+      color: 'warning',
+    })
+  }
+
   return reasons
 }
 
-export function needsIntervention(bike: Bike): boolean {
-  return !bike.in_order || bike.battery_level <= LOW_BATTERY_THRESHOLD
+export function needsIntervention(
+  bike: Bike,
+  serviceArea: ServiceAreaGeoJson | null = null,
+): boolean {
+  return (
+    !bike.in_order ||
+    bike.battery_level <= LOW_BATTERY_THRESHOLD ||
+    (serviceArea !== null && !isPointInServiceArea(bike.coordinates, serviceArea))
+  )
 }
 
 /**
  * Higher score = higher urgency:
  * - Out of order adds 100
  * - Low battery adds (100 - battery_level)
+ * - Outside service area adds 60
  */
-export function getInterventionSeverity(bike: Bike): number {
+export function getInterventionSeverity(
+  bike: Bike,
+  serviceArea: ServiceAreaGeoJson | null = null,
+): number {
   let score = 0
   if (!bike.in_order) score += 100
   if (bike.battery_level <= LOW_BATTERY_THRESHOLD) {
     score += 100 - Math.max(0, Math.min(100, bike.battery_level))
+  }
+  if (serviceArea && !isPointInServiceArea(bike.coordinates, serviceArea)) {
+    score += 60
   }
   return score
 }

@@ -1,10 +1,17 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { SERVICE_STATUS_LABELS, type Bike, type PopupEntity } from '@/types'
+import {
+  SERVICE_STATUS_LABELS,
+  type Bike,
+  type PopupEntity,
+  type ServiceAreaGeoJson,
+} from '@/types'
 import { getInterventionReasons } from '@/utils/maintenance'
+import { isPointInServiceArea } from '@/utils/geometry'
 
 const props = defineProps<{
   entity: PopupEntity
+  serviceArea?: ServiceAreaGeoJson | null
 }>()
 
 const emit = defineEmits<{
@@ -12,7 +19,16 @@ const emit = defineEmits<{
 }>()
 
 const interventionReasons = computed(() =>
-  props.entity.type === 'bike' ? getInterventionReasons(props.entity.bike) : [],
+  props.entity.type === 'bike'
+    ? getInterventionReasons(props.entity.bike, props.serviceArea ?? null)
+    : [],
+)
+
+const stationOutsideArea = computed(
+  () =>
+    props.entity.type === 'station' &&
+    Boolean(props.serviceArea) &&
+    !isPointInServiceArea(props.entity.station.coordinates, props.serviceArea ?? null),
 )
 
 const bikeBattery = computed(() => {
@@ -135,6 +151,13 @@ const formattedCoordinates = computed(() => {
             size="12"
           />
           {{ entity.station.closed ? 'Closed' : 'Open' }}
+        </v-chip>
+      </div>
+
+      <div v-if="stationOutsideArea" class="mb-2">
+        <v-chip color="warning" size="x-small" variant="flat" label>
+          <v-icon icon="mdi-map-marker-off" start size="12" />
+          Outside service area
         </v-chip>
       </div>
 
