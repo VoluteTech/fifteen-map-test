@@ -1,0 +1,220 @@
+import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import mapboxgl, { type GeoJSONSource, type Map as MapboxMap } from 'mapbox-gl'
+import type { Bike, Coordinates, Station } from '@/types'
+
+interface PointFeatureCollection {
+  type: 'FeatureCollection'
+  features: Array<{
+    type: 'Feature'
+    id: string
+    geometry: {
+      type: 'Point'
+      coordinates: Coordinates
+    }
+    properties: Record<string, string | number | boolean | null>
+  }>
+}
+
+const PARIS_CENTER: Coordinates = [2.3522, 48.8566]
+const INITIAL_ZOOM = 11.5
+const MAP_STYLE = 'mapbox://styles/mapbox/streets-v12'
+
+const STATIONS_SOURCE_ID = 'stations-source'
+const BIKES_SOURCE_ID = 'bikes-source'
+
+function stationsToGeoJson(stations: Station[]): PointFeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: stations.map((station) => ({
+      type: 'Feature',
+      id: station.id,
+      geometry: {
+        type: 'Point',
+        coordinates: station.coordinates,
+      },
+      properties: {
+        id: station.id,
+        label: station.label,
+        fill: station.fill,
+        capacity: station.capacity,
+        closed: station.closed,
+        badge: station.closed ? 'X' : `${station.fill}/${station.capacity}`,
+      },
+    })),
+  }
+}
+
+function bikesToGeoJson(bikes: Bike[]): PointFeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: bikes.map((bike) => ({
+      type: 'Feature',
+      id: bike.id,
+      geometry: {
+        type: 'Point',
+        coordinates: bike.coordinates,
+      },
+      properties: {
+        id: bike.id,
+        serial_number: bike.serial_number,
+        in_order: bike.in_order,
+        service_status: bike.service_status,
+        battery_level: bike.battery_level,
+        station_id: bike.station_id ?? null,
+        badge: bike.in_order ? '' : '!',
+      },
+    })),
+  }
+}
+
+export function useMap(
+  containerRef: Ref<HTMLElement | null>,
+  stations: Ref<Station[]>,
+  bikes: Ref<Bike[]>,
+) {
+  const map = ref<MapboxMap | null>(null)
+  const mapReady = ref(false)
+  const mapError = ref<string | null>(null)
+
+  function syncSources(): void {
+    const instance = map.value
+    if (!instance || !mapReady.value) return
+
+    const stationsSource = instance.getSource(STATIONS_SOURCE_ID) as GeoJSONSource | undefined
+    stationsSource?.setData(stationsToGeoJson(stations.value))
+
+    const bikesSource = instance.getSource(BIKES_SOURCE_ID) as GeoJSONSource | undefined
+    bikesSource?.setData(bikesToGeoJson(bikes.value))
+  }
+
+  function addFleetLayers(instance: MapboxMap): void {
+    instance.addSource(STATIONS_SOURCE_ID, {
+      type: 'geojson',
+      data: stationsToGeoJson(stations.value),
+    })
+
+    instance.addSource(BIKES_SOURCE_ID, {
+      type: 'geojson',
+      data: bikesToGeoJson(bikes.value),
+    })
+
+    // Stations: larger markers with fill/capacity or X (closed) badge
+    instance.addLayer({
+      id: 'stations-circle',
+      type: 'circle',
+      source: STATIONS_SOURCE_ID,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 10, 14, 15],
+        'circle-color': ['case', ['get', 'closed'], '#616161', '#1565C0'],
+        'circle-stroke-width': 2.5,
+        'circle-stroke-color': ['case', ['get', 'closed'], '#FF5252', '#FFFFFF'],
+      },
+    })
+
+    instance.addLayer({
+      id: 'stations-label',
+      type: 'symbol',
+      source: STATIONS_SOURCE_ID,
+      layout: {
+        'text-field': ['get', 'badge'],
+        'text-size': 10,
+        'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+        'text-allow-overlap': true,
+      },
+      paint: {
+        'text-color': '#FFFFFF',
+      },
+    })
+
+    // Bikes: smaller circles with status color + warning ring & "!" when out of order
+    instance.addLayer({
+      id: 'bikes-circle',
+      type: 'circle',
+      source: BIKES_SOURCE_ID,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 5, 14, 8],
+        'circle-color': [
+          'match',
+          ['get', 'service_status'],
+          1,
+          '#2E7D32', // Free
+          2,
+          '#EF6C00', // Booked
+          3,
+          '#6A1B9A', // In use
+          '#757575',
+        ],
+        'circle-stroke-width': ['case', ['get', 'in_order'], 1.5, 2.5],
+        'circle-stroke-color': ['case', ['get', 'in_order'], '#FFFFFF', '#D32F2F'],
+      },
+    })
+
+    instance.addLayer({
+      id: 'bikes-alert',
+      type: 'symbol',
+      source: BIKES_SOURCE_ID,
+      layout: {
+        'text-field': ['get', 'badge'],
+        'text-size': 10,
+        'text-font': ['DIN Pro Bold', 'Arial Unicode MS Bold'],
+        'text-allow-overlap': true,
+      },
+      paint: {
+        'text-color': '#FFFFFF',
+      },
+    })
+  }
+
+  onMounted(() => {
+    const container = containerRef.value
+    if (!container) return
+
+    const token = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN as string | undefined
+    if (!token || token.trim() === '' || token === 'your_mapbox_access_token_here') {
+      mapError.value =
+        'Missing Mapbox access token. Set VITE_MAPBOX_ACCESS_TOKEN in your .env file.'
+      return
+    }
+
+    mapboxgl.accessToken = token
+
+    const instance = new mapboxgl.Map({
+      container,
+      style: MAP_STYLE,
+      center: PARIS_CENTER,
+      zoom: INITIAL_ZOOM,
+    })
+
+    instance.addControl(new mapboxgl.NavigationControl(), 'top-right')
+
+    instance.on('load', () => {
+      addFleetLayers(instance)
+      mapReady.value = true
+      syncSources()
+    })
+
+    instance.on('error', (event) => {
+      if (!mapError.value && event.error?.message) {
+        mapError.value = event.error.message
+      }
+    })
+
+    map.value = instance
+  })
+
+  watch([stations, bikes], () => {
+    syncSources()
+  })
+
+  onUnmounted(() => {
+    map.value?.remove()
+    map.value = null
+    mapReady.value = false
+  })
+
+  return {
+    map,
+    mapReady,
+    mapError,
+  }
+}
