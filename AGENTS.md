@@ -19,7 +19,7 @@ Vue3.5, Typescript (strict), Vue router 5.5.3, Vitest, Vuetify 3, Mapbox, Pinia
 - `src/components/`: UI only, no business logic
 
 ## API rules
-- Components never call `fetch`. Go through `src/api/` and the store.
+- Coordinates are ALWAYS `[lng, lat]` (GeoJSON and Mapbox order).- Components never call `fetch`. Go through `src/api/` and the store.
 - The mock must behave like a real API: 404 on unknown id, 400 on invalid
   fields, whitelist updatable fields (bikes: `in_order`, `battery_level`,
   `service_status`).

@@ -1,11 +1,29 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { createPinia } from 'pinia'
+import { createVuetify } from 'vuetify'
+import * as components from 'vuetify/components'
+import * as directives from 'vuetify/directives'
 
 import { mount } from '@vue/test-utils'
 import App from '../App.vue'
 
+vi.mock('mapbox-gl', () => ({
+  default: {
+    accessToken: '',
+    Map: vi.fn(),
+    NavigationControl: vi.fn(),
+  },
+}))
+
 describe('App', () => {
-  it('mounts renders properly', () => {
-    const wrapper = mount(App)
-    expect(wrapper.text()).toContain('You did it!')
+  it('mounts and renders the fleet map legend', () => {
+    const vuetify = createVuetify({ components, directives })
+    const wrapper = mount(App, {
+      global: {
+        plugins: [createPinia(), vuetify],
+      },
+    })
+    expect(wrapper.text()).toContain('Station')
+    expect(wrapper.text()).toContain('Bike')
   })
 })
