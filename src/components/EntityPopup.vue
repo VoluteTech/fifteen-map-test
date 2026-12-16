@@ -1,10 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { SERVICE_STATUS_LABELS, type PopupEntity } from '@/types'
+import { SERVICE_STATUS_LABELS, type Bike, type PopupEntity } from '@/types'
+import { getInterventionReasons } from '@/utils/maintenance'
 
 const props = defineProps<{
   entity: PopupEntity
 }>()
+
+const emit = defineEmits<{
+  edit: [bike: Bike]
+}>()
+
+const interventionReasons = computed(() =>
+  props.entity.type === 'bike' ? getInterventionReasons(props.entity.bike) : [],
+)
 
 const bikeBattery = computed(() => {
   if (props.entity.type !== 'bike') return 0
@@ -55,6 +64,20 @@ const formattedCoordinates = computed(() => {
         </v-chip>
       </div>
 
+      <div v-if="interventionReasons.length > 0" class="d-flex flex-wrap ga-1 mb-2">
+        <v-chip
+          v-for="reason in interventionReasons"
+          :key="reason.code"
+          :color="reason.color"
+          size="x-small"
+          variant="flat"
+          label
+        >
+          <v-icon :icon="reason.icon" start size="12" />
+          {{ reason.label }}
+        </v-chip>
+      </div>
+
       <div class="mb-2">
         <span class="font-weight-medium">Status:</span>
         {{ SERVICE_STATUS_LABELS[entity.bike.service_status] }}
@@ -79,9 +102,20 @@ const formattedCoordinates = computed(() => {
         {{ bikeLocation }}
       </div>
 
-      <div class="text-caption text-grey-darken-1">
+      <div class="text-caption text-grey-darken-1 mb-2">
         {{ formattedCoordinates }}
       </div>
+
+      <v-btn
+        color="primary"
+        variant="flat"
+        size="small"
+        block
+        prepend-icon="mdi-wrench"
+        @click="emit('edit', entity.bike)"
+      >
+        Edit
+      </v-btn>
     </template>
 
     <template v-else>

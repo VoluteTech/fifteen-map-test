@@ -3,7 +3,7 @@ import {
   mockGetBikes,
   mockGetStationById,
   mockGetStations,
-  mockUpdateBike,
+  mockPatch,
 } from '@/mocks/api'
 import type { Bike, BikeUpdatePayload, Station } from '@/types'
 
@@ -24,5 +24,5 @@ export function fetchBikeById(id: string): Promise<Bike> {
 }
 
 export function updateBike(id: string, payload: BikeUpdatePayload): Promise<Bike> {
-  return mockUpdateBike(id, payload as Record<string, unknown>)
+  return mockPatch(`/bikes/${encodeURIComponent(id)}`, payload as Record<string, unknown>)
 }

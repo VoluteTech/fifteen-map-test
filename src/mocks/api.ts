@@ -136,3 +136,16 @@ export async function mockUpdateBike(
 
   return cloneBike(updated)
 }
+
+const PATCH_BIKE_ROUTE = /^\/bikes\/([^/]+)$/
+
+export async function mockPatch(
+  path: string,
+  payload: Record<string, unknown>,
+): Promise<Bike> {
+  const match = PATCH_BIKE_ROUTE.exec(path)
+  if (!match?.[1]) {
+    throw new ApiError(404, `Route "PATCH ${path}" not found`)
+  }
+  return mockUpdateBike(decodeURIComponent(match[1]), payload)
+}

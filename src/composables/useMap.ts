@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { onMounted, onUnmounted, ref, shallowRef, watch, type Ref } from 'vue'
 import mapboxgl, {
   type CircleLayerSpecification,
   type GeoJSONSource,
@@ -78,8 +78,9 @@ export function useMap(
   containerRef: Ref<HTMLElement | null>,
   stations: Ref<Station[]>,
   bikes: Ref<Bike[]>,
+  filterActive?: Ref<boolean>,
 ) {
-  const map = ref<MapboxMap | null>(null)
+  const map = shallowRef<MapboxMap | null>(null)
   const mapReady = ref(false)
   const mapError = ref<string | null>(null)
   const selectedEntity = ref<PopupEntity | null>(null)
@@ -238,6 +239,32 @@ export function useMap(
     })
   }
 
+  function syncDockedLayerZoom(): void {
+    const instance = map.value
+    if (!instance || !mapReady.value) return
+    const minZoom = filterActive?.value ? 0 : 14
+    if (instance.getLayer('bikes-docked-circle')) {
+      instance.setLayerZoomRange('bikes-docked-circle', minZoom, 24)
+    }
+    if (instance.getLayer('bikes-docked-alert')) {
+      instance.setLayerZoomRange('bikes-docked-alert', minZoom, 24)
+    }
+  }
+
+  function flyToBike(bike: Bike): void {
+    const instance = map.value
+    if (!instance) return
+    instance.flyTo({
+      center: bike.coordinates,
+      zoom: Math.max(instance.getZoom(), 15),
+      essential: true,
+    })
+    const stationLabel = bike.station_id
+      ? stations.value.find((s) => s.id === bike.station_id)?.label
+      : undefined
+    openEntityPopup(instance, bike.coordinates, { type: 'bike', bike, stationLabel }, 14)
+  }
+
   onMounted(() => {
     const container = containerRef.value
     if (!container) return
@@ -264,6 +291,7 @@ export function useMap(
       addFleetLayers(instance)
       bindEntityInteractions(instance)
       mapReady.value = true
+      syncDockedLayerZoom()
       syncSources()
     })
 
@@ -278,7 +306,27 @@ export function useMap(
 
   watch([stations, bikes], () => {
     syncSources()
+
+    // Keep open popup in sync with store updates, or close it if bike left the filtered set
+    if (selectedEntity.value?.type === 'bike') {
+      const currentId = selectedEntity.value.bike.id
+      const updated = bikes.value.find((b) => b.id === currentId)
+      if (!updated) {
+        closePopup()
+      } else {
+        const stationLabel = updated.station_id
+          ? stations.value.find((s) => s.id === updated.station_id)?.label
+          : undefined
+        selectedEntity.value = { type: 'bike', bike: updated, stationLabel }
+      }
+    }
   })
+
+  if (filterActive) {
+    watch(filterActive, () => {
+      syncDockedLayerZoom()
+    })
+  }
 
   function bindEntityInteractions(instance: MapboxMap): void {
     const bikeLayers = new Set(['bikes-docked-circle', 'bikes-free-circle'])
@@ -335,5 +383,7 @@ export function useMap(
     mapError,
     selectedEntity,
     popupContainer,
+    flyToBike,
+    closePopup,
   }
 }
