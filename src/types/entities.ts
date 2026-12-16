@@ -37,3 +37,7 @@ export type BikeUpdatableFields = Pick<Bike, 'in_order' | 'battery_level' | 'ser
 export type BikeUpdatePayload = Partial<BikeUpdatableFields>
 
 export type EntityType = 'bike' | 'station'
+
+export type PopupEntity =
+  | { type: 'bike'; bike: Bike; stationLabel?: string }
+  | { type: 'station'; station: Station }

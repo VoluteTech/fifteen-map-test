@@ -10,8 +10,13 @@ import App from '../App.vue'
 vi.mock('mapbox-gl', () => ({
   default: {
     accessToken: '',
-    Map: vi.fn(),
-    NavigationControl: vi.fn(),
+    Map: class {
+      addControl = vi.fn()
+      on = vi.fn()
+      remove = vi.fn()
+    },
+    NavigationControl: class {},
+    Popup: class {},
   },
 }))
 

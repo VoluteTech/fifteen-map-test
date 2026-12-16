@@ -1,6 +1,6 @@
 import { onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
-import mapboxgl, { type GeoJSONSource, type Map as MapboxMap } from 'mapbox-gl'
-import type { Bike, Coordinates, Station } from '@/types'
+import mapboxgl, { type GeoJSONSource, type Map as MapboxMap, type Popup } from 'mapbox-gl'
+import type { Bike, Coordinates, PopupEntity, Station } from '@/types'
 
 interface PointFeatureCollection {
   type: 'FeatureCollection'
@@ -75,6 +75,48 @@ export function useMap(
   const map = ref<MapboxMap | null>(null)
   const mapReady = ref(false)
   const mapError = ref<string | null>(null)
+  const selectedEntity = ref<PopupEntity | null>(null)
+  const popupContainer = ref<HTMLElement | null>(null)
+  let activePopup: Popup | null = null
+
+  function closePopup(): void {
+    selectedEntity.value = null
+    popupContainer.value = null
+    if (activePopup) {
+      activePopup.remove()
+      activePopup = null
+    }
+  }
+
+  function openEntityPopup(
+    instance: MapboxMap,
+    coordinates: Coordinates,
+    entity: PopupEntity,
+    offset: number,
+  ): void {
+    closePopup()
+
+    const container = document.createElement('div')
+    popupContainer.value = container
+    selectedEntity.value = entity
+
+    const popup = new mapboxgl.Popup({ offset, maxWidth: '300px' })
+      .setLngLat(coordinates)
+      .setDOMContent(container)
+      .addTo(instance)
+
+    popup.on('close', () => {
+      if (popupContainer.value === container) {
+        popupContainer.value = null
+        selectedEntity.value = null
+      }
+      if (activePopup === popup) {
+        activePopup = null
+      }
+    })
+
+    activePopup = popup
+  }
 
   function syncSources(): void {
     const instance = map.value
@@ -189,6 +231,7 @@ export function useMap(
 
     instance.on('load', () => {
       addFleetLayers(instance)
+      bindEntityInteractions(instance)
       mapReady.value = true
       syncSources()
     })
@@ -206,7 +249,49 @@ export function useMap(
     syncSources()
   })
 
+  function bindEntityInteractions(instance: MapboxMap): void {
+    const interactiveLayers = ['bikes-circle', 'stations-circle']
+
+    for (const layerId of interactiveLayers) {
+      instance.on('mouseenter', layerId, () => {
+        instance.getCanvas().style.cursor = 'pointer'
+      })
+      instance.on('mouseleave', layerId, () => {
+        instance.getCanvas().style.cursor = ''
+      })
+    }
+
+    instance.on('click', (event) => {
+      const features = instance.queryRenderedFeatures(event.point, {
+        layers: interactiveLayers,
+      })
+      const topFeature = features[0]
+      const props = (topFeature as { properties?: Record<string, unknown> | null } | undefined)
+        ?.properties
+      if (!props?.id) return
+
+      const entityId = String(props.id)
+      const layerId = topFeature?.layer?.id
+
+      if (layerId === 'bikes-circle') {
+        const bike = bikes.value.find((b) => b.id === entityId)
+        if (!bike) return
+        const stationLabel = bike.station_id
+          ? stations.value.find((s) => s.id === bike.station_id)?.label
+          : undefined
+
+        openEntityPopup(instance, bike.coordinates, { type: 'bike', bike, stationLabel }, 14)
+      } else if (layerId === 'stations-circle') {
+        const station = stations.value.find((s) => s.id === entityId)
+        if (!station) return
+
+        openEntityPopup(instance, station.coordinates, { type: 'station', station }, 16)
+      }
+    })
+  }
+
   onUnmounted(() => {
+    closePopup()
     map.value?.remove()
     map.value = null
     mapReady.value = false
@@ -216,5 +301,7 @@ export function useMap(
     map,
     mapReady,
     mapError,
+    selectedEntity,
+    popupContainer,
   }
 }

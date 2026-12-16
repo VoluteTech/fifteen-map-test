@@ -3,12 +3,13 @@ import { onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useFleetStore } from '@/stores/fleet'
 import { useMap } from '@/composables/useMap'
+import EntityPopup from '@/components/EntityPopup.vue'
 
 const fleetStore = useFleetStore()
 const { stations, bikes, loading, error } = storeToRefs(fleetStore)
 
 const mapContainer = ref<HTMLElement | null>(null)
-const { mapError } = useMap(mapContainer, stations, bikes)
+const { mapError, selectedEntity, popupContainer } = useMap(mapContainer, stations, bikes)
 
 onMounted(() => {
   void fleetStore.loadFleet()
@@ -35,6 +36,10 @@ onMounted(() => {
     </v-alert>
 
     <div ref="mapContainer" class="fleet-map-canvas" />
+
+    <Teleport v-if="popupContainer && selectedEntity" :to="popupContainer">
+      <EntityPopup :entity="selectedEntity" />
+    </Teleport>
 
     <v-card class="fleet-map-legend" elevation="2" density="compact">
       <v-card-text class="pa-2 text-caption">
