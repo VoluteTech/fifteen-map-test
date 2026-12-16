@@ -57,4 +57,23 @@ describe('useFleetStore maintenance workflow', () => {
     expect(store.snackbar.color).toBe('error')
     expect(store.snackbar.text).toContain('Server error')
   })
+
+  it('creates a station optimistically and updates the store', async () => {
+    const store = useFleetStore()
+    await store.loadFleet()
+    const initialCount = store.stations.length
+
+    const created = await store.createStationOptimistic({
+      label: 'Place de la Concorde',
+      coordinates: [2.3212, 48.8656],
+      capacity: 24,
+      closed: false,
+    })
+
+    expect(created).not.toBeNull()
+    expect(created?.label).toBe('Place de la Concorde')
+    expect(store.stations.length).toBe(initialCount + 1)
+    expect(store.snackbar.show).toBe(true)
+    expect(store.snackbar.color).toBe('success')
+  })
 })

@@ -4,10 +4,11 @@ import { storeToRefs } from 'pinia'
 import { useFleetStore } from '@/stores/fleet'
 import { useMap } from '@/composables/useMap'
 import { useServiceArea } from '@/composables/useServiceArea'
-import type { Bike, BikeUpdatePayload } from '@/types'
+import type { Bike, BikeUpdatePayload, StationCreatePayload } from '@/types'
 import EntityPopup from '@/components/EntityPopup.vue'
 import BikeEditSheet from '@/components/BikeEditSheet.vue'
 import InterventionListDrawer from '@/components/InterventionListDrawer.vue'
+import StationCreateSheet from '@/components/StationCreateSheet.vue'
 
 const fleetStore = useFleetStore()
 const {
@@ -17,6 +18,7 @@ const {
   interventionBikes,
   filterNeedsIntervention,
   updatingBikeId,
+  creatingStation,
   snackbar,
   loading,
   error,
@@ -34,13 +36,16 @@ watch(serviceArea, (nextArea) => {
 })
 
 const mapContainer = ref<HTMLElement | null>(null)
-const { mapError, selectedEntity, popupContainer, flyToBike } = useMap(
-  mapContainer,
-  stations,
-  visibleBikes,
-  filterNeedsIntervention,
-  serviceArea,
-)
+const {
+  mapError,
+  selectedEntity,
+  popupContainer,
+  placementMode,
+  draftStationCoords,
+  startStationPlacement,
+  cancelStationPlacement,
+  flyToBike,
+} = useMap(mapContainer, stations, visibleBikes, filterNeedsIntervention, serviceArea)
 
 const listDrawerOpen = ref(false)
 const editSheetOpen = ref(false)
@@ -60,6 +65,21 @@ async function handleBikeUpdate(payload: BikeUpdatePayload): Promise<void> {
   const updated = await fleetStore.updateBikeOptimistic(editingBikeId.value, payload)
   if (updated) {
     editSheetOpen.value = false
+  }
+}
+
+function toggleStationPlacement(): void {
+  if (placementMode.value) {
+    cancelStationPlacement()
+  } else {
+    startStationPlacement()
+  }
+}
+
+async function handleStationCreate(payload: StationCreatePayload): Promise<void> {
+  const created = await fleetStore.createStationOptimistic(payload)
+  if (created) {
+    cancelStationPlacement()
   }
 }
 
@@ -119,6 +139,18 @@ onMounted(() => {
       >
         List
       </v-btn>
+
+      <v-chip
+        v-if="placementMode"
+        color="primary"
+        variant="flat"
+        size="large"
+        prepend-icon="mdi-map-marker-plus"
+        closable
+        @click:close="cancelStationPlacement"
+      >
+        Tap the map to place the station
+      </v-chip>
     </div>
 
     <div ref="mapContainer" class="fleet-map-canvas" />
@@ -144,6 +176,25 @@ onMounted(() => {
       :service-area="serviceArea"
       :saving="updatingBikeId !== null && updatingBikeId === editingBikeId"
       @update="handleBikeUpdate"
+    />
+
+    <StationCreateSheet
+      :coordinates="draftStationCoords"
+      :saving="creatingStation"
+      :service-area="serviceArea"
+      @create="handleStationCreate"
+      @cancel="cancelStationPlacement"
+    />
+
+    <v-btn
+      v-if="!draftStationCoords"
+      :icon="placementMode ? 'mdi-close' : 'mdi-plus'"
+      :color="placementMode ? 'error' : 'primary'"
+      size="large"
+      elevation="4"
+      class="fleet-map-fab"
+      :aria-label="placementMode ? 'Cancel station placement' : 'Add new station'"
+      @click="toggleStationPlacement"
     />
 
     <v-snackbar
@@ -221,5 +272,12 @@ onMounted(() => {
   bottom: 24px;
   left: 12px;
   z-index: 5;
+}
+
+.fleet-map-fab {
+  position: absolute;
+  bottom: 24px;
+  right: 16px;
+  z-index: 8;
 }
 </style>

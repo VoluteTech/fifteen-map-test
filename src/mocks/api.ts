@@ -149,3 +149,65 @@ export async function mockPatch(
   }
   return mockUpdateBike(decodeURIComponent(match[1]), payload)
 }
+
+export async function mockCreateStation(payload: Record<string, unknown>): Promise<Station> {
+  await delay(mockDelayMs)
+
+  const label = typeof payload.label === 'string' ? payload.label.trim() : ''
+  if (!label) {
+    throw new ApiError(400, 'Field "label" must be a non-empty string')
+  }
+
+  const coords = payload.coordinates
+  if (
+    !Array.isArray(coords) ||
+    coords.length !== 2 ||
+    typeof coords[0] !== 'number' ||
+    typeof coords[1] !== 'number' ||
+    !Number.isFinite(coords[0]) ||
+    !Number.isFinite(coords[1]) ||
+    coords[0] < -180 ||
+    coords[0] > 180 ||
+    coords[1] < -90 ||
+    coords[1] > 90
+  ) {
+    throw new ApiError(400, 'Field "coordinates" must be a valid [lng, lat] pair')
+  }
+
+  const capacity = payload.capacity
+  if (
+    typeof capacity !== 'number' ||
+    !Number.isInteger(capacity) ||
+    capacity < 1 ||
+    capacity > 200
+  ) {
+    throw new ApiError(400, 'Field "capacity" must be an integer between 1 and 200')
+  }
+
+  if (typeof payload.closed !== 'boolean') {
+    throw new ApiError(400, 'Field "closed" must be a boolean')
+  }
+
+  const nextNum = state.stations.length + 1
+  const created: Station = {
+    id: `station-${String(nextNum).padStart(3, '0')}`,
+    label,
+    coordinates: [Number(coords[0].toFixed(6)), Number(coords[1].toFixed(6))],
+    fill: 0,
+    capacity,
+    closed: payload.closed,
+  }
+
+  state.stations.push(created)
+  return cloneStation(created)
+}
+
+export async function mockPost(
+  path: string,
+  payload: Record<string, unknown>,
+): Promise<Station> {
+  if (path !== '/stations') {
+    throw new ApiError(404, `Route "POST ${path}" not found`)
+  }
+  return mockCreateStation(payload)
+}

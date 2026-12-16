@@ -36,6 +36,13 @@ export interface Station {
 export type BikeUpdatableFields = Pick<Bike, 'in_order' | 'battery_level' | 'service_status'>
 export type BikeUpdatePayload = Partial<BikeUpdatableFields>
 
+export interface StationCreatePayload {
+  label: string
+  coordinates: Coordinates
+  capacity: number
+  closed: boolean
+}
+
 export type EntityType = 'bike' | 'station'
 
 export type PopupEntity =

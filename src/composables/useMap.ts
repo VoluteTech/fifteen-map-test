@@ -3,6 +3,7 @@ import mapboxgl, {
   type CircleLayerSpecification,
   type GeoJSONSource,
   type Map as MapboxMap,
+  type Marker,
   type Popup,
   type SymbolLayerSpecification,
 } from 'mapbox-gl'
@@ -102,7 +103,53 @@ export function useMap(
   const mapError = ref<string | null>(null)
   const selectedEntity = ref<PopupEntity | null>(null)
   const popupContainer = ref<HTMLElement | null>(null)
+  const placementMode = ref(false)
+  const draftStationCoords = ref<Coordinates | null>(null)
   let activePopup: Popup | null = null
+  let draftMarker: Marker | null = null
+
+  function clearDraftMarker(): void {
+    draftMarker?.remove()
+    draftMarker = null
+  }
+
+  function setDraftMarker(instance: MapboxMap, coords: Coordinates): void {
+    draftStationCoords.value = coords
+    if (draftMarker) {
+      draftMarker.setLngLat(coords)
+      return
+    }
+    const marker = new mapboxgl.Marker({ color: '#1565C0', draggable: true })
+      .setLngLat(coords)
+      .addTo(instance)
+
+    marker.on('dragend', () => {
+      const lngLat = marker.getLngLat()
+      draftStationCoords.value = [
+        Number(lngLat.lng.toFixed(6)),
+        Number(lngLat.lat.toFixed(6)),
+      ]
+    })
+
+    draftMarker = marker
+  }
+
+  function startStationPlacement(): void {
+    closePopup()
+    placementMode.value = true
+    if (map.value) {
+      map.value.getCanvas().style.cursor = 'crosshair'
+    }
+  }
+
+  function cancelStationPlacement(): void {
+    placementMode.value = false
+    draftStationCoords.value = null
+    clearDraftMarker()
+    if (map.value) {
+      map.value.getCanvas().style.cursor = ''
+    }
+  }
 
   function closePopup(): void {
     selectedEntity.value = null
@@ -386,14 +433,25 @@ export function useMap(
 
     for (const layerId of interactiveLayers) {
       instance.on('mouseenter', layerId, () => {
-        instance.getCanvas().style.cursor = 'pointer'
+        if (!placementMode.value) {
+          instance.getCanvas().style.cursor = 'pointer'
+        }
       })
       instance.on('mouseleave', layerId, () => {
-        instance.getCanvas().style.cursor = ''
+        instance.getCanvas().style.cursor = placementMode.value ? 'crosshair' : ''
       })
     }
 
     instance.on('click', (event) => {
+      if (placementMode.value) {
+        const coords: Coordinates = [
+          Number(event.lngLat.lng.toFixed(6)),
+          Number(event.lngLat.lat.toFixed(6)),
+        ]
+        setDraftMarker(instance, coords)
+        return
+      }
+
       const features = instance.queryRenderedFeatures(event.point, {
         layers: interactiveLayers,
       })
@@ -424,6 +482,7 @@ export function useMap(
 
   onUnmounted(() => {
     closePopup()
+    clearDraftMarker()
     map.value?.remove()
     map.value = null
     mapReady.value = false
@@ -435,6 +494,10 @@ export function useMap(
     mapError,
     selectedEntity,
     popupContainer,
+    placementMode,
+    draftStationCoords,
+    startStationPlacement,
+    cancelStationPlacement,
     flyToBike,
     closePopup,
   }

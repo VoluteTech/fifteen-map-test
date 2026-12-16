@@ -1,7 +1,13 @@
 import { computed, ref } from 'vue'
-import { defineStore } from 'pinia'
-import { fetchBikes, fetchStations, updateBike } from '@/api/fleet'
-import type { Bike, BikeUpdatePayload, ServiceAreaGeoJson, Station } from '@/types'
+import { acceptHMRUpdate, defineStore } from 'pinia'
+import { createStation, fetchBikes, fetchStations, updateBike } from '@/api/fleet'
+import type {
+  Bike,
+  BikeUpdatePayload,
+  ServiceAreaGeoJson,
+  Station,
+  StationCreatePayload,
+} from '@/types'
 import { needsIntervention } from '@/utils/maintenance'
 
 export interface SnackbarState {
@@ -18,6 +24,7 @@ export const useFleetStore = defineStore('fleet', () => {
   const error = ref<string | null>(null)
   const filterNeedsIntervention = ref(false)
   const updatingBikeId = ref<string | null>(null)
+  const creatingStation = ref(false)
   const snackbar = ref<SnackbarState>({
     show: false,
     text: '',
@@ -109,6 +116,35 @@ export const useFleetStore = defineStore('fleet', () => {
     }
   }
 
+  async function createStationOptimistic(payload: StationCreatePayload): Promise<Station | null> {
+    const tempId = `temp-station-${Date.now()}`
+    const optimistic: Station = {
+      id: tempId,
+      label: payload.label.trim(),
+      coordinates: [payload.coordinates[0], payload.coordinates[1]],
+      fill: 0,
+      capacity: payload.capacity,
+      closed: payload.closed,
+    }
+
+    stations.value = [...stations.value, optimistic]
+    creatingStation.value = true
+
+    try {
+      const created = await createStation(payload)
+      stations.value = stations.value.map((s) => (s.id === tempId ? created : s))
+      showSnackbar(`Station "${created.label}" created`, 'success')
+      return created
+    } catch (err) {
+      stations.value = stations.value.filter((s) => s.id !== tempId)
+      const message = err instanceof Error ? err.message : 'Failed to create station'
+      showSnackbar(`Creation failed: ${message}`, 'error')
+      return null
+    } finally {
+      creatingStation.value = false
+    }
+  }
+
   return {
     stations,
     bikes,
@@ -117,6 +153,7 @@ export const useFleetStore = defineStore('fleet', () => {
     error,
     filterNeedsIntervention,
     updatingBikeId,
+    creatingStation,
     snackbar,
     interventionBikes,
     visibleBikes,
@@ -124,5 +161,10 @@ export const useFleetStore = defineStore('fleet', () => {
     showSnackbar,
     loadFleet,
     updateBikeOptimistic,
+    createStationOptimistic,
   }
 })
+
+if (import.meta.hot) {
+  import.meta.hot.accept(acceptHMRUpdate(useFleetStore, import.meta.hot))
+}
