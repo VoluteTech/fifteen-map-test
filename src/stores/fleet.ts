@@ -1,12 +1,13 @@
 import { computed, ref } from 'vue'
 import { acceptHMRUpdate, defineStore } from 'pinia'
-import { createStation, fetchBikes, fetchStations, updateBike } from '@/api/fleet'
+import { createStation, fetchBikes, fetchStations, updateBike, updateStation } from '@/api/fleet'
 import type {
   Bike,
   BikeUpdatePayload,
   ServiceAreaGeoJson,
   Station,
   StationCreatePayload,
+  StationUpdatePayload,
 } from '@/types'
 import { needsIntervention } from '@/utils/maintenance'
 
@@ -24,6 +25,7 @@ export const useFleetStore = defineStore('fleet', () => {
   const error = ref<string | null>(null)
   const filterNeedsIntervention = ref(false)
   const updatingBikeId = ref<string | null>(null)
+  const updatingStationId = ref<string | null>(null)
   const creatingStation = ref(false)
   const snackbar = ref<SnackbarState>({
     show: false,
@@ -145,6 +147,49 @@ export const useFleetStore = defineStore('fleet', () => {
     }
   }
 
+  async function updateStationOptimistic(
+    id: string,
+    payload: StationUpdatePayload,
+  ): Promise<Station | null> {
+    const index = stations.value.findIndex((s) => s.id === id)
+    if (index === -1) {
+      showSnackbar(`Station "${id}" not found`, 'error')
+      return null
+    }
+
+    const previous = stations.value[index]!
+    const snapshot: Station = {
+      ...previous,
+      coordinates: [previous.coordinates[0], previous.coordinates[1]],
+    }
+
+    const optimistic: Station = {
+      ...snapshot,
+      ...payload,
+    }
+    stations.value = stations.value.map((s, i) => (i === index ? optimistic : s))
+    updatingStationId.value = id
+
+    try {
+      const updated = await updateStation(id, payload)
+      stations.value = stations.value.map((s) => (s.id === id ? updated : s))
+      showSnackbar(
+        updated.closed ? `Station "${updated.label}" closed` : `Station "${updated.label}" reopened`,
+        'success',
+      )
+      return updated
+    } catch (err) {
+      stations.value = stations.value.map((s) => (s.id === id ? snapshot : s))
+      const message = err instanceof Error ? err.message : 'Update failed'
+      showSnackbar(`Update failed: ${message}`, 'error')
+      return null
+    } finally {
+      if (updatingStationId.value === id) {
+        updatingStationId.value = null
+      }
+    }
+  }
+
   return {
     stations,
     bikes,
@@ -153,6 +198,7 @@ export const useFleetStore = defineStore('fleet', () => {
     error,
     filterNeedsIntervention,
     updatingBikeId,
+    updatingStationId,
     creatingStation,
     snackbar,
     interventionBikes,
@@ -162,6 +208,7 @@ export const useFleetStore = defineStore('fleet', () => {
     loadFleet,
     updateBikeOptimistic,
     createStationOptimistic,
+    updateStationOptimistic,
   }
 })
 

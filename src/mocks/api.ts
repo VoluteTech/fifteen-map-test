@@ -138,6 +138,42 @@ export async function mockUpdateBike(
 }
 
 const PATCH_BIKE_ROUTE = /^\/bikes\/([^/]+)$/
+const PATCH_STATION_ROUTE = /^\/stations\/([^/]+)$/
+
+export async function mockUpdateStation(
+  id: string,
+  payload: Record<string, unknown>,
+): Promise<Station> {
+  await delay(mockDelayMs)
+
+  const index = state.stations.findIndex((s) => s.id === id)
+  if (index === -1) {
+    throw new ApiError(404, `Station "${id}" not found`)
+  }
+
+  const keys = Object.keys(payload)
+  if (keys.length === 0) {
+    throw new ApiError(400, 'Update payload must contain at least one field')
+  }
+
+  for (const key of keys) {
+    if (key !== 'closed') {
+      throw new ApiError(400, `Field "${key}" is not updatable`)
+    }
+  }
+
+  if (typeof payload.closed !== 'boolean') {
+    throw new ApiError(400, 'Field "closed" must be a boolean')
+  }
+
+  const existing = state.stations[index]!
+  const updated: Station = {
+    ...existing,
+    closed: payload.closed,
+  }
+  state.stations[index] = updated
+  return cloneStation(updated)
+}
 
 export async function mockPatch(
   path: string,
@@ -148,6 +184,17 @@ export async function mockPatch(
     throw new ApiError(404, `Route "PATCH ${path}" not found`)
   }
   return mockUpdateBike(decodeURIComponent(match[1]), payload)
+}
+
+export async function mockPatchStation(
+  path: string,
+  payload: Record<string, unknown>,
+): Promise<Station> {
+  const match = PATCH_STATION_ROUTE.exec(path)
+  if (!match?.[1]) {
+    throw new ApiError(404, `Route "PATCH ${path}" not found`)
+  }
+  return mockUpdateStation(decodeURIComponent(match[1]), payload)
 }
 
 export async function mockCreateStation(payload: Record<string, unknown>): Promise<Station> {

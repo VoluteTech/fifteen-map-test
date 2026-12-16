@@ -412,6 +412,14 @@ export function useMap(
           : undefined
         selectedEntity.value = { type: 'bike', bike: updated, stationLabel }
       }
+    } else if (selectedEntity.value?.type === 'station') {
+      const currentId = selectedEntity.value.station.id
+      const updated = stations.value.find((s) => s.id === currentId)
+      if (!updated) {
+        closePopup()
+      } else {
+        selectedEntity.value = { type: 'station', station: updated }
+      }
     }
   })
 

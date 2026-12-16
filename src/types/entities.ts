@@ -43,6 +43,8 @@ export interface StationCreatePayload {
   closed: boolean
 }
 
+export type StationUpdatePayload = Partial<Pick<Station, 'closed'>>
+
 export type EntityType = 'bike' | 'station'
 
 export type PopupEntity =

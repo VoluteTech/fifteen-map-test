@@ -4,7 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useFleetStore } from '@/stores/fleet'
 import { useMap } from '@/composables/useMap'
 import { useServiceArea } from '@/composables/useServiceArea'
-import type { Bike, BikeUpdatePayload, StationCreatePayload } from '@/types'
+import type { Bike, BikeUpdatePayload, Station, StationCreatePayload } from '@/types'
 import EntityPopup from '@/components/EntityPopup.vue'
 import BikeEditSheet from '@/components/BikeEditSheet.vue'
 import InterventionListDrawer from '@/components/InterventionListDrawer.vue'
@@ -18,6 +18,7 @@ const {
   interventionBikes,
   filterNeedsIntervention,
   updatingBikeId,
+  updatingStationId,
   creatingStation,
   snackbar,
   loading,
@@ -50,6 +51,7 @@ const {
 const listDrawerOpen = ref(false)
 const editSheetOpen = ref(false)
 const editingBikeId = ref<string | null>(null)
+const stationToToggle = ref<Station | null>(null)
 
 const editingBike = computed<Bike | null>(() =>
   editingBikeId.value ? (bikes.value.find((b) => b.id === editingBikeId.value) ?? null) : null,
@@ -81,6 +83,17 @@ async function handleStationCreate(payload: StationCreatePayload): Promise<void>
   if (created) {
     cancelStationPlacement()
   }
+}
+
+function requestToggleStationClosed(station: Station): void {
+  stationToToggle.value = station
+}
+
+async function confirmToggleStationClosed(): Promise<void> {
+  if (!stationToToggle.value) return
+  const target = stationToToggle.value
+  stationToToggle.value = null
+  await fleetStore.updateStationOptimistic(target.id, { closed: !target.closed })
 }
 
 onMounted(() => {
@@ -160,8 +173,40 @@ onMounted(() => {
         :entity="selectedEntity"
         :service-area="serviceArea"
         @edit="openEditSheet"
+        @toggle-station-closed="requestToggleStationClosed"
       />
     </Teleport>
+
+    <v-dialog
+      :model-value="stationToToggle !== null"
+      max-width="400"
+      @update:model-value="!$event && (stationToToggle = null)"
+    >
+      <v-card v-if="stationToToggle" class="pa-2">
+        <v-card-title class="text-subtitle-1 font-weight-bold">
+          {{ stationToToggle.closed ? 'Reopen station?' : 'Close station?' }}
+        </v-card-title>
+        <v-card-text class="text-body-2">
+          {{
+            stationToToggle.closed
+              ? `Reopen "${stationToToggle.label}" so users can dock and rent bikes there?`
+              : `Close "${stationToToggle.label}"? It will be marked as closed on the map.`
+          }}
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="stationToToggle = null">Cancel</v-btn>
+          <v-btn
+            :color="stationToToggle.closed ? 'primary' : 'error'"
+            variant="flat"
+            :loading="updatingStationId === stationToToggle.id"
+            @click="confirmToggleStationClosed"
+          >
+            {{ stationToToggle.closed ? 'Reopen' : 'Close station' }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <InterventionListDrawer
       v-model="listDrawerOpen"

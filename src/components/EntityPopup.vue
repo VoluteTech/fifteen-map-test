@@ -5,6 +5,7 @@ import {
   type Bike,
   type PopupEntity,
   type ServiceAreaGeoJson,
+  type Station,
 } from '@/types'
 import { getInterventionReasons } from '@/utils/maintenance'
 import { isPointInServiceArea } from '@/utils/geometry'
@@ -16,6 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   edit: [bike: Bike]
+  toggleStationClosed: [station: Station]
 }>()
 
 const interventionReasons = computed(() =>
@@ -166,9 +168,20 @@ const formattedCoordinates = computed(() => {
         {{ entity.station.fill }} / {{ entity.station.capacity }} bikes
       </div>
 
-      <div class="text-caption text-grey-darken-1">
+      <div class="text-caption text-grey-darken-1 mb-2">
         {{ formattedCoordinates }}
       </div>
+
+      <v-divider class="mb-2" />
+
+      <v-switch
+        :model-value="entity.station.closed"
+        label="Status"
+        color="error"
+        density="compact"
+        hide-details
+        @update:model-value="emit('toggleStationClosed', entity.station)"
+      />
     </template>
   </div>
 </template>

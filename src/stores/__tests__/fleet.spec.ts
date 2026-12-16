@@ -76,4 +76,15 @@ describe('useFleetStore maintenance workflow', () => {
     expect(store.snackbar.show).toBe(true)
     expect(store.snackbar.color).toBe('success')
   })
+
+  it('toggles a station closed state optimistically', async () => {
+    const store = useFleetStore()
+    await store.loadFleet()
+    const target = store.stations.find((s) => !s.closed)!
+
+    const updated = await store.updateStationOptimistic(target.id, { closed: true })
+    expect(updated?.closed).toBe(true)
+    expect(store.stations.find((s) => s.id === target.id)?.closed).toBe(true)
+    expect(store.snackbar.text).toContain('closed')
+  })
 })
